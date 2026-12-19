@@ -1,0 +1,105 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binance 行情监控</title>
+<style>
+body{background:#10141c;color:#eee;font-family:Arial;padding:16px}
+h2{color:#f0b90b}
+.card{background:#202938;padding:15px;margin:12px 0;border-radius:12px}
+.price{font-size:22px;margin:8px 0}
+.info{color:#aaa;font-size:13px}
+.long{color:#22c55e;font-weight:bold}
+.short{color:#ef4444;font-weight:bold}
+.wait{color:#facc15;font-weight:bold}
+</style>
+</head>
+<body>
+<h2>Binance 永续合约监控</h2>
+<p class="info">BTC / ETH / SOL / BNB</p>
+<p class="info" id="status">正在获取行情...</p>
+<div id="results"></div>
+<p class="info">每60秒扫描一次；网页关闭后停止扫描。不会自动下单。</p>
+
+<script>
+const symbols=["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT"];
+const intervals=["15m","1h","4h"];
+
+function ema(values,period){
+  let result=values.slice(0,period).reduce((a,b)=>a+b,0)/period;
+  const k=2/(period+1);
+  for(let i=period;i<values.length;i++){
+    result=values[i]*k+result*(1-k);
+  }
+  return result;
+}
+
+function rsi(values){
+  let gain=0,loss=0;
+  for(let i=values.length-14;i<values.length;i++){
+    const change=values[i]-values[i-1];
+    if(change>0) gain+=change;
+    else loss-=change;
+  }
+  if(loss===0)return 100;
+  return 100-100/(1+gain/loss);
+}
+
+async function scan(){
+  document.getElementById("status").textContent="正在扫描...";
+  const output=[];
+
+  for(const symbol of symbols){
+    for(const interval of intervals){
+      try{
+        const url=`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${interval}&limit=100`;
+        const response=await fetch(url);
+        if(!response.ok)throw new Error("行情接口暂不可用");
+
+        const candles=await response.json();
+        const closes=candles.map(c=>Number(c[4]));
+        const price=closes[closes.length-1];
+        const e20=ema(closes,20);
+        const e50=ema(closes,50);
+        const r=rsi(closes);
+
+        let signal="观望",cls="wait";
+
+        if(price>e20&&e20>e50&&r<70){
+          signal="偏多";cls="long";
+        }else if(price<e20&&e20<e50&&r>30){
+          signal="偏空";cls="short";
+        }
+
+        output.push(`<div class="card">
+          <b>${symbol} · ${interval}</b>
+          <div class="price">${price.toLocaleString("en-US")}</div>
+          <div class="info">
+          EMA20: ${e20.toFixed(4)}<br>
+          EMA50: ${e50.toFixed(4)}<br>
+          RSI14: ${r.toFixed(2)}
+          </div>
+          <p class="${cls}">信号：${signal}</p>
+        </div>`);
+
+      }catch(error){
+        output.push(`<div class="card">
+        ${symbol} · ${interval}
+        <p class="short">获取数据失败</p>
+        </div>`);
+      }
+    }
+  }
+
+  document.getElementById("results").innerHTML=output.join("");
+  document.getElementById("status").textContent=
+    "最近扫描："+new Date().toLocaleString();
+}
+
+scan();
+setInterval(scan,60000);
+</script>
+</body>
+</html>
