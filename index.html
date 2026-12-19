@@ -23,9 +23,11 @@ h2{color:#f0b90b}
 <div id="results"></div>
 <p class="info">每60秒扫描一次；网页关闭后停止扫描。不会自动下单。</p>
 
+
 <script>
 const symbols=["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT"];
 const intervals=["15m","1h","4h"];
+let scanning=false;
 
 function ema(values,period){
   let result=values.slice(0,period).reduce((a,b)=>a+b,0)/period;
@@ -40,66 +42,89 @@ function rsi(values){
   let gain=0,loss=0;
   for(let i=values.length-14;i<values.length;i++){
     const change=values[i]-values[i-1];
-    if(change>0) gain+=change;
+    if(change>0)gain+=change;
     else loss-=change;
   }
   if(loss===0)return 100;
   return 100-100/(1+gain/loss);
 }
 
+async function getData(symbol,interval){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),10000);
+
+  try{
+    const url=`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${interval}&limit=100`;
+    const response=await fetch(url,{signal:controller.signal});
+    if(!response.ok)throw new Error("HTTP "+response.status);
+
+    const candles=await response.json();
+    const closes=candles.map(c=>Number(c[4]));
+    const price=closes[closes.length-1];
+    const e20=ema(closes,20);
+    const e50=ema(closes,50);
+    const r=rsi(closes);
+
+    let signal="观望",cls="wait";
+    if(price>e20&&e20>e50&&r<70){
+      signal="偏多";cls="long";
+    }else if(price<e20&&e20<e50&&r>30){
+      signal="偏空";cls="short";
+    }
+
+    return `<div class="card">
+      <b>${symbol} · ${interval}</b>
+      <div class="price">${price.toLocaleString("en-US")}</div>
+      <div class="info">
+      EMA20: ${e20.toFixed(4)}<br>
+      EMA50: ${e50.toFixed(4)}<br>
+      RSI14: ${r.toFixed(2)}
+      </div>
+      <p class="${cls}">信号：${signal}</p>
+    </div>`;
+  }catch(error){
+    return `<div class="card">
+      <b>${symbol} · ${interval}</b>
+      <p class="short">请求失败：${error.name==="AbortError"?"请求超时":error.message}</p>
+    </div>`;
+  }finally{
+    clearTimeout(timer);
+  }
+}
+
 async function scan(){
-  document.getElementById("status").textContent="正在扫描...";
-  const output=[];
+  if(scanning)return;
+  scanning=true;
 
-  for(const symbol of symbols){
-    for(const interval of intervals){
-      try{
-        const url=`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${interval}&limit=100`;
-        const response=await fetch(url);
-        if(!response.ok)throw new Error("行情接口暂不可用");
+  const status=document.getElementById("status");
+  const results=document.getElementById("results");
 
-        const candles=await response.json();
-        const closes=candles.map(c=>Number(c[4]));
-        const price=closes[closes.length-1];
-        const e20=ema(closes,20);
-        const e50=ema(closes,50);
-        const r=rsi(closes);
+  status.textContent="正在连接 Binance...";
+  results.innerHTML="";
 
-        let signal="观望",cls="wait";
-
-        if(price>e20&&e20>e50&&r<70){
-          signal="偏多";cls="long";
-        }else if(price<e20&&e20<e50&&r>30){
-          signal="偏空";cls="short";
-        }
-
-        output.push(`<div class="card">
-          <b>${symbol} · ${interval}</b>
-          <div class="price">${price.toLocaleString("en-US")}</div>
-          <div class="info">
-          EMA20: ${e20.toFixed(4)}<br>
-          EMA50: ${e50.toFixed(4)}<br>
-          RSI14: ${r.toFixed(2)}
-          </div>
-          <p class="${cls}">信号：${signal}</p>
-        </div>`);
-
-      }catch(error){
-        output.push(`<div class="card">
-        ${symbol} · ${interval}
-        <p class="short">获取数据失败</p>
-        </div>`);
+  try{
+    const tasks=[];
+    for(const symbol of symbols){
+      for(const interval of intervals){
+        tasks.push(getData(symbol,interval));
       }
     }
-  }
 
-  document.getElementById("results").innerHTML=output.join("");
-  document.getElementById("status").textContent=
-    "最近扫描："+new Date().toLocaleString();
+    const cards=await Promise.all(tasks);
+    results.innerHTML=cards.join("");
+    status.textContent="扫描完成："+new Date().toLocaleString();
+  }catch(error){
+    status.textContent="扫描异常："+error.message;
+  }finally{
+    scanning=false;
+  }
 }
 
 scan();
 setInterval(scan,60000);
 </script>
+
+   
+
 </body>
 </html>
