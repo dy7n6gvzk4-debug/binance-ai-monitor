@@ -96,8 +96,7 @@ def scan_market():
                     "ema20": ema20,
                     "ema50": ema50,
                     "rsi": rsi,
-                    "signal": signal,
-                    "updated": datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
+                    "signal": signal
                 })
 
             except Exception as e:
@@ -108,13 +107,14 @@ def scan_market():
                     "ema20": None,
                     "ema50": None,
                     "rsi": None,
-                    "signal": "获取数据失败",
-                    "updated": str(e)[:80]
+                    "signal": "获取数据失败"
                 })
 
     with lock:
         results = new_results
-        last_update = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        last_update = datetime.now(timezone.utc).strftime(
+            "%Y-%m-%d %H:%M:%S UTC"
+        )
 
 
 def background_scanner():
@@ -202,3 +202,4 @@ if not any(t.name == "binance-scanner" for t in threading.enumerate()):
         daemon=True
     )
     scanner_thread.start()
+
